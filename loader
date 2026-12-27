@@ -1,0 +1,226 @@
+local WORKER_BASE = "https://keyloader.florpmx76.workers.dev"
+local KEY_LINK    = WORKER_BASE .. "/get"
+
+local Players = game:GetService("Players")
+
+local function getEnv()
+	if type(getgenv) == "function" then
+		local ok, env = pcall(getgenv)
+		if ok and type(env) == "table" then
+			return env
+		end
+	end
+	return _G
+end
+
+local function httpGetSafe(url)
+	local env = getEnv()
+
+	local okGame, httpGetFn = pcall(function()
+		return game.HttpGet
+	end)
+	if okGame and type(httpGetFn) == "function" then
+		local ok, res = pcall(httpGetFn, game, url)
+		if ok and type(res) == "string" and #res > 0 then
+			return res
+		end
+	end
+
+	local candidates = {
+		rawget(env, "request"),
+		rawget(env, "http_request"),
+	}
+	local httpTbl = rawget(env, "http")
+	if type(httpTbl) == "table" then
+		table.insert(candidates, rawget(httpTbl, "request"))
+	end
+	local synTbl = rawget(env, "syn")
+	if type(synTbl) == "table" then
+		table.insert(candidates, rawget(synTbl, "request"))
+	end
+
+	for _, reqFn in ipairs(candidates) do
+		if type(reqFn) == "function" then
+			local ok, res = pcall(reqFn, { Url = url, Method = "GET" })
+			if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
+				return res.Body
+			end
+		end
+	end
+	return nil
+end
+
+local function copyClipboardSafe(text)
+	local env = getEnv()
+	for _, fn in ipairs({ setclipboard, toclipboard, rawget(env, "setclipboard"), rawget(env, "toclipboard") }) do
+		if type(fn) == "function" and pcall(fn, text) then
+			return true
+		end
+	end
+	return false
+end
+
+local function getLoadstring()
+	if type(loadstring) == "function" then
+		return loadstring
+	end
+	local env = getEnv()
+	local ls = rawget(env, "loadstring")
+	return type(ls) == "function" and ls or nil
+end
+
+local function getGuiParent()
+	local player = Players.LocalPlayer
+	if not player then
+		Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+		player = Players.LocalPlayer
+	end
+	return player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 10) or game:GetService("StarterGui")
+end
+
+local function checkKeyRemote(key)
+	local body = httpGetSafe(WORKER_BASE .. "/check?key=" .. key .. "&t=" .. tostring(os.clock()))
+	if not body then
+		return false, "Serveur inaccessible"
+	end
+	if body:gsub("%s+", "") == "VALID" then
+		return true, "Cle valide"
+	end
+	return false, "Cle invalide ou expiree"
+end
+
+local function runPayload(key, setStatus)
+	setStatus("Chargement payload...")
+	local code = httpGetSafe(WORKER_BASE .. "/payload?key=" .. key .. "&t=" .. tostring(os.clock()))
+	if not code or code == "FORBIDDEN" or code:find("<!DOCTYPE", 1, true) or code:find("<html", 1, true) then
+		setStatus("Erreur : acces refuse")
+		return false
+	end
+
+	local ls = getLoadstring()
+	if not ls then
+		setStatus("Erreur : loadstring absent")
+		return false
+	end
+
+	local fn, compileErr = ls(code)
+	if not fn then
+		setStatus("Erreur compile : " .. tostring(compileErr):sub(1, 45))
+		return false
+	end
+
+	task.spawn(function()
+		local ok, runErr = pcall(fn)
+		if not ok then
+			setStatus("Erreur runtime : " .. tostring(runErr):sub(1, 45))
+		end
+	end)
+	return true
+end
+
+-- UI Key System (Madium-safe)
+local gui = Instance.new("ScreenGui")
+gui.Name = "KeySystemUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = getGuiParent()
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 340, 0, 178)
+frame.Position = UDim2.new(0.5, -170, 0.5, -89)
+frame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+frame.BorderSizePixel = 0
+frame.Parent = gui
+
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 16)
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Thickness = 1.5
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -24, 0, 28)
+title.Position = UDim2.new(0, 12, 0, 10)
+title.BackgroundTransparency = 1
+title.Text = "KEY SYSTEM - AUTO FARM"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 13
+title.Parent = frame
+
+local box = Instance.new("TextBox")
+box.Size = UDim2.new(1, -24, 0, 36)
+box.Position = UDim2.new(0, 12, 0, 46)
+box.BackgroundColor3 = Color3.fromRGB(24, 24, 24)
+box.TextColor3 = Color3.fromRGB(255, 255, 255)
+box.PlaceholderText = "Colle ta cle ici..."
+box.Text = ""
+box.ClearTextOnFocus = false
+box.Font = Enum.Font.GothamBold
+box.TextSize = 12
+box.Parent = frame
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -24, 0, 22)
+status.Position = UDim2.new(0, 12, 0, 88)
+status.BackgroundTransparency = 1
+status.Text = "Statut : En attente"
+status.TextColor3 = Color3.fromRGB(210, 210, 210)
+status.Font = Enum.Font.GothamBold
+status.TextSize = 10
+status.TextWrapped = true
+status.Parent = frame
+
+local getBtn = Instance.new("TextButton")
+getBtn.Size = UDim2.new(0.48, -14, 0, 36)
+getBtn.Position = UDim2.new(0, 12, 1, -48)
+getBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 24)
+getBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+getBtn.Text = "GET KEY"
+getBtn.Font = Enum.Font.GothamBold
+getBtn.TextSize = 11
+getBtn.Parent = frame
+
+local verifyBtn = Instance.new("TextButton")
+verifyBtn.Size = UDim2.new(0.48, -14, 0, 36)
+verifyBtn.Position = UDim2.new(0.52, 2, 1, -48)
+verifyBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+verifyBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
+verifyBtn.Text = "VERIFY"
+verifyBtn.Font = Enum.Font.GothamBold
+verifyBtn.TextSize = 11
+verifyBtn.Parent = frame
+
+getBtn.MouseButton1Click:Connect(function()
+	if copyClipboardSafe(KEY_LINK) then
+		status.Text = "Lien copie dans le presse-papiers"
+	else
+		status.Text = "Lien : " .. KEY_LINK
+	end
+end)
+
+verifyBtn.MouseButton1Click:Connect(function()
+	local key = tostring(box.Text or ""):gsub("%s+", "")
+	if #key < 4 then
+		status.Text = "Statut : Entre une cle"
+		return
+	end
+	status.Text = "Statut : Verification..."
+	local ok, msg = checkKeyRemote(key)
+	status.Text = "Statut : " .. msg
+	if not ok then
+		return
+	end
+	verifyBtn.Active = false
+	if runPayload(key, function(t)
+		if gui.Parent then
+			status.Text = t
+		end
+	end) then
+		task.wait(0.35)
+		if gui.Parent then
+			gui:Destroy()
+		end
+	else
+		verifyBtn.Active = true
+	end
+end)
