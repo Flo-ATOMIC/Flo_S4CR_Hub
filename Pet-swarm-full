@@ -1,0 +1,517 @@
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+
+local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local VirtualUser = game:GetService("VirtualUser")
+local LocalPlayer = Players.LocalPlayer
+
+local Remotes = RS:WaitForChild("Remotes")
+local Functions = Remotes:WaitForChild("Functions")
+local Events = Remotes:WaitForChild("Events")
+
+local function notify(title, text)
+    WindUI:Notify({ Title = title, Content = text, Duration = 3 })
+end
+
+-- ================= WEBHOOK OEUFS DE BOSS =================
+local WEBHOOK_URL = "https://discord.com/api/webhooks/1588240789559972084/QWS9gyiYB-MxXt93L-YXktZgdguOhkreJJIEbRNPquBUQ9xbsz51CRZ5ISagPigFljzr"
+local webhookEnabled = true
+
+local bossEggs = { -- identifiants vérifiés dans le jeu
+    ["B1"] = "Naga",
+    ["B2"] = "Lava Monster",
+    ["B3"] = "Ghost Pirate",
+    ["B4"] = "Tiki Monster",
+    ["B5"] = "The Big 100M",
+    ["B12.1"] = "The Frozen Ancient",
+    ["B12.2"] = "The Ethereal Everia",
+    ["WinterEventB1"] = "The Ice Serpent",
+    ["SummerEventB1"] = "Hornet Boss",
+    ["EleBoss1"] = "Great Sphinx",
+}
+
+local httpRequest = request or http_request or (syn and syn.request)
+
+local function postWebhook(title, description)
+    if not httpRequest then return false, "executor sans fonction request" end
+    local body = HttpService:JSONEncode({
+        username = "Boss Egg Dropper",
+        embeds = { {
+            title = title,
+            description = description,
+            color = 0xFFD700,
+            timestamp = DateTime.now():ToIsoDate(),
+            author = { name = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")" },
+            footer = { text = "Black Hole Hub" },
+        } },
+    })
+    for _ = 1, 3 do
+        local ok, res = pcall(httpRequest, {
+            Url = WEBHOOK_URL, Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" }, Body = body,
+        })
+        if ok and res and res.StatusCode and res.StatusCode < 300 then return true end
+        if ok and res and res.StatusCode == 429 then
+            task.wait(3)
+        else
+            return false, ok and res and ("code " .. tostring(res.StatusCode)) or tostring(res)
+        end
+    end
+    return false, "Discord limite les envois"
+end
+
+local eggsFolder = LocalPlayer:WaitForChild("PlayerData_Client"):WaitForChild("Eggs")
+local counts = {}
+
+local function watchEgg(egg, isNew)
+    local boss = bossEggs[egg.Name]
+    if not boss then return end
+    local function check()
+        local old, new = counts[egg.Name] or 0, egg.Value
+        counts[egg.Name] = new
+        if new > old and webhookEnabled then
+            task.spawn(function()
+                local ok, err = postWebhook("🥚 Œuf de boss obtenu !",
+                    "**" .. boss .. "**\nObtenu : +" .. (new - old) .. "\nDans l'inventaire : " .. new)
+                if not ok then warn("Webhook:", err) end
+            end)
+        end
+    end
+    if not isNew then counts[egg.Name] = egg.Value end
+    egg.Changed:Connect(check)
+    if isNew then check() end
+end
+
+for _, egg in eggsFolder:GetChildren() do watchEgg(egg, false) end
+eggsFolder.ChildAdded:Connect(function(egg) watchEgg(egg, true) end)
+
+-- ================= FARM =================
+local bossZones = {
+    { "Naga", "Zone2B1" }, { "Lava Monster", "Zone5B1" }, { "Ghost Pirate", "Zone8B1" },
+    { "Tiki Monster", "Zone10B1" }, { "The Frozen Ancient", "Zone12B1" }, { "The Big 100M", "Zone12B3" },
+    { "The Ethereal Everia", "Zone12B2" }, { "Hornet Boss", "SummerEventZoneB1" },
+    { "The Ice Serpent", "WinterEventZoneB1" }, { "Great Sphinx", "ElementEventZoneB1" },
+}
+local bossEnabled = {}
+for _, b in bossZones do bossEnabled[b[1]] = true end
+
+local enemyList = {
+    { name = "Summer", zone = "SummerEventZone" },
+    { name = "Winter", zone = "WinterEventZone" },
+    { name = "Sphinx (Evil Eagle)", zone = "ElementEventZone1", enemy = "Evil Eagle" },
+    { name = "Zone 8 (tous les ennemis)", zone = "Zone8" },
+    { name = "Zone 1 - Evil Shroom", zone = "Zone1", enemy = "Evil Shroom" },
+    { name = "Zone 1 - Evil Foot", zone = "Zone1", enemy = "Evil Foot" },
+    { name = "Zone 1 - Deermon", zone = "Zone1", enemy = "Deermon" },
+    { name = "Zone 2 - Cursed Mummy", zone = "Zone2", enemy = "Cursed Mummy" },
+    { name = "Zone 2 - Enchanted Cobra", zone = "Zone2", enemy = "Enchanted Cobra" },
+    { name = "Zone 2 - Creepy Cat", zone = "Zone2", enemy = "Creepy Cat" },
+    { name = "Zone 3 - Wicked Wolf", zone = "Zone3", enemy = "Wicked Wolf" },
+    { name = "Zone 3 - Evil Frozen Yeti", zone = "Zone3", enemy = "Evil Frozen Yeti" },
+    { name = "Zone 3 - Dark Spike", zone = "Zone3", enemy = "Dark Spike" },
+    { name = "Zone 4 - Deadly Elephant", zone = "Zone4", enemy = "Deadly Elephant" },
+    { name = "Zone 4 - Evil Ogre", zone = "Zone4", enemy = "Evil Ogre" },
+    { name = "Zone 4 - Creepy Slime", zone = "Zone4", enemy = "Creepy Slime" },
+    { name = "Zone 5 - Dark Cloud", zone = "Zone5", enemy = "Dark Cloud" },
+    { name = "Zone 5 - Enchanted Macaw", zone = "Zone5", enemy = "Enchanted Macaw" },
+    { name = "Zone 5 - Crazy Unicorn", zone = "Zone5", enemy = "Crazy Unicorn" },
+    { name = "Zone 6 - Raging Lion", zone = "Zone6", enemy = "Raging Lion" },
+    { name = "Zone 6 - Forbidden Dragon", zone = "Zone6", enemy = "Forbidden Dragon" },
+    { name = "Zone 6 - Mad Golum", zone = "Zone6", enemy = "Mad Golum" },
+    { name = "Zone 7 - Evil Minotaur", zone = "Zone7", enemy = "Evil Minotaur" },
+    { name = "Zone 7 - Dark Griffin", zone = "Zone7", enemy = "Dark Griffin" },
+    { name = "Zone 7 - Cursed Medusa", zone = "Zone7", enemy = "Cursed Medusa" },
+    { name = "Zone 8 - Evil Starfish", zone = "Zone8", enemy = "Evil Starfish" },
+    { name = "Zone 8 - Angry Crab", zone = "Zone8", enemy = "Angry Crab" },
+    { name = "Zone 9 - Dark Planet", zone = "Zone9", enemy = "Dark Planet" },
+    { name = "Zone 9 - Menacing Sting", zone = "Zone9", enemy = "Menacing Sting" },
+    { name = "Zone 9 - Vile Bat", zone = "Zone9", enemy = "Vile Bat" },
+    { name = "Zone 10 - Mad Penguin", zone = "Zone10", enemy = "Mad Penguin" },
+    { name = "Zone 10 - Terror Tree", zone = "Zone10", enemy = "Terror Tree" },
+    { name = "Zone 10 - Cursed Moai", zone = "Zone10", enemy = "Cursed Moai" },
+    { name = "Zone 11 - Rotten Bush", zone = "Zone11", enemy = "Rotten Bush" },
+    { name = "Zone 11 - Deadly Beetle", zone = "Zone11", enemy = "Deadly Beetle" },
+    { name = "Zone 11 - Dark Knight", zone = "Zone11", enemy = "Dark Knight" },
+    { name = "Zone 12 - Draco's Guard", zone = "Zone12", enemy = "Draco's Guard" },
+    { name = "Zone 12.1 - Possessed Slime", zone = "Zone12.1", enemy = "Possessed Slime" },
+}
+local foodList = { { name = "Crystal Food", zone = "Zone12.1" }, { name = "Draco Food", zone = "Zone12" } }
+local config = { bosses = false, enemies = false, food = false, bossDelay = 0.05, enemyDelay = 0.1, foodDelay = 0.1,
+    plantDelay = 0.05, walkSpeed = 60, jumpPower = 60, speedBoost = false, doubleJump = false, antiAfk = true }
+
+-- ================= SAUVEGARDE =================
+local CONFIG_FILE = "BlackHoleHub_config.json"
+local canSave = writefile and readfile and isfile
+local saved = {}
+if canSave and isfile(CONFIG_FILE) then
+    local ok, data = pcall(function() return HttpService:JSONDecode(readfile(CONFIG_FILE)) end)
+    if ok and type(data) == "table" then saved = data end
+end
+
+local savePending = false
+local function save(key, value)
+    saved[key] = value
+    if not canSave or savePending then return end
+    savePending = true
+    task.delay(0.5, function() -- regroupe les changements rapprochés
+        savePending = false
+        local ok, err = pcall(function() writefile(CONFIG_FILE, HttpService:JSONEncode(saved)) end)
+        if not ok then warn("Sauvegarde:", err) end
+    end)
+end
+
+for _, key in { "bossDelay", "enemyDelay", "foodDelay", "plantDelay", "walkSpeed", "jumpPower" } do
+    if type(saved[key]) == "number" then config[key] = saved[key] end
+end
+
+local function child(zoneName, folderName)
+    local zones = workspace:FindFirstChild("Zones")
+    local zone = zones and zones:FindFirstChild(zoneName)
+    return zone and zone:FindFirstChild(folderName)
+end
+local function pets()
+    local f = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Pets")
+    return f and f:GetChildren() or {}
+end
+local function attack(enemy, pet)
+    pcall(function() Functions.CombatRF:InvokeServer("AttackEnemy", enemy, pet) end)
+end
+
+local farming, farmRun = false, 0
+
+local function loop(delayKey, run, fn)
+    task.spawn(function()
+        while farming and farmRun == run do
+            local ok, err = pcall(fn)
+            if not ok then warn("Farm:", err) end
+            task.wait(config[delayKey])
+        end
+    end)
+end
+
+-- ================= ANIMATIONS =================
+local hatchAnimRemoved, coinsRemoved = false, false
+local function removeHatchAnimation()
+    if hatchAnimRemoved then return end
+    local ev = Events:FindFirstChild("HatchAnimationEvent")
+    if ev and getconnections then
+        for _, c in getconnections(ev.OnClientEvent) do c:Disable() end
+        hatchAnimRemoved = true
+        notify("Optim", "Animation hatch supprimée.")
+    end
+end
+
+-- Ne détruit plus DataUpdater : sinon l'inventaire ne se met plus à jour
+local function removeCoinsAnimation()
+    if coinsRemoved then return end
+    local splash = LocalPlayer.PlayerGui.Mainscreen:FindFirstChild("SplashScreen")
+    if not splash then return end
+    coinsRemoved = true
+    local function remove(p) task.defer(function() p.Parent = nil end) end
+    local function hide(d)
+        if d.Name == "Token" and d:IsA("BasePart") then
+            d.LocalTransparencyModifier = 1
+            for _, g in d:GetDescendants() do
+                if g:IsA("SurfaceGui") or g:IsA("BillboardGui") then g.Enabled = false end
+            end
+        end
+    end
+    for _, p in splash:GetChildren() do remove(p) end
+    for _, d in workspace:GetDescendants() do hide(d) end
+    splash.ChildAdded:Connect(remove)
+    workspace.DescendantAdded:Connect(function(d) task.defer(hide, d) end)
+    notify("Optim", "Animation des pièces supprimée.")
+end
+
+local function start()
+    if farming then return end
+    farming, farmRun = true, farmRun + 1
+    local run = farmRun
+    if webhookEnabled then
+        task.spawn(function()
+            local ok, err = postWebhook("▶️ Farm Started",
+                "**" .. LocalPlayer.DisplayName .. "** (@" .. LocalPlayer.Name .. ") : Farm Started")
+            if not ok then warn("Webhook:", err) end
+        end)
+    end
+    for _, e in enemyList do
+        pcall(function() Functions.ZonesRF:InvokeServer("RequestZoneMap", e.zone) end)
+    end
+    removeHatchAnimation()
+    removeCoinsAnimation()
+    loop("bossDelay", run, function()
+        if not config.bosses then return end
+        local myPets = pets()
+        for _, b in bossZones do
+            local enemies = bossEnabled[b[1]] and child(b[2], "Enemies")
+            local boss = enemies and enemies:FindFirstChild(b[1])
+            if boss then
+                task.spawn(function()
+                    for _, pet in myPets do attack(boss, pet) end
+                end)
+            end
+        end
+    end)
+    loop("enemyDelay", run, function()
+        if not config.enemies then return end
+        local myPets = pets()
+        for _, e in enemyList do
+            local folder = e.on and child(e.zone, "Enemies")
+            if folder then
+                if e.enemy then
+                    local target = folder:FindFirstChild(e.enemy)
+                    if target then for _, pet in myPets do attack(target, pet) end end
+                else
+                    for i, target in folder:GetChildren() do
+                        if myPets[i] then attack(target, myPets[i]) end
+                    end
+                end
+            end
+        end
+    end)
+    loop("foodDelay", run, function()
+        if not config.food then return end
+        for _, f in foodList do
+            local spawns = f.on and child(f.zone, "FoodSpawns")
+            local myPets = pets()
+            if spawns and #myPets > 0 then
+                for i, food in spawns:GetChildren() do
+                    pcall(function() Functions.CollectionRF:InvokeServer("CollectFood", food, myPets[(i - 1) % #myPets + 1]) end)
+                end
+            end
+        end
+    end)
+    notify("Farm", "Farm démarré")
+end
+
+local function stop()
+    farming = false
+    notify("Farm", "Farm arrêté")
+end
+
+-- ================= DIVERS =================
+local function humanoid()
+    return LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+end
+
+-- Anti AFK
+LocalPlayer.Idled:Connect(function()
+    if config.antiAfk then
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end
+end)
+
+-- Speed boost : réappliqué dès que le jeu le change
+RunService.Heartbeat:Connect(function()
+    local h = humanoid()
+    if config.speedBoost and h and h.WalkSpeed ~= config.walkSpeed then
+        h.WalkSpeed = config.walkSpeed
+    end
+end)
+
+local function normalSpeed()
+    if LocalPlayer.PlayerData_Client.Purchasables:FindFirstChild("Sprint") then
+        local items = require(RS.SharedModules.Game.Lib.Items)
+        return items:GetItem("Purchasables", "Sprint").WalkSpeed
+    end
+    return 28
+end
+
+-- Double jump infini
+local lastJump = 0
+UserInputService.JumpRequest:Connect(function()
+    local h = humanoid()
+    local root = h and h.RootPart
+    if not config.doubleJump or not root then return end
+    if h.FloorMaterial ~= Enum.Material.Air or os.clock() - lastJump < 0.25 then return end
+    lastJump = os.clock()
+    task.defer(function() -- passe après le double saut du jeu
+        h:ChangeState(Enum.HumanoidStateType.Jumping)
+        local v = root.AssemblyLinearVelocity
+        root.AssemblyLinearVelocity = Vector3.new(v.X, config.jumpPower, v.Z)
+    end)
+end)
+
+local soundConnection
+local function mute(o)
+    if o:IsA("Sound") then pcall(function() o.Volume = 0 end) end
+end
+
+local function sacrifice(pet)
+    local ok = pcall(function() Functions.SacrificeFunction:InvokeServer("SacrificeWell", pet) end)
+    notify("Sacrifice", ok and (pet .. " sacrifié !") or ("Échec : " .. pet))
+end
+
+-- ================= INTERFACE =================
+local Window = WindUI:CreateWindow({
+    Title = "Black Hole Hub", Author = "by Flo_S4CR", Folder = "ProjectAtomic",
+    Size = UDim2.fromOffset(580, 460), Background = "rbxassetid://130707247063445",
+    BackgroundImageTransparency = 0.42, Transparent = true, Theme = "Dark", SideBarWidth = 180,
+    User = { -- profil du joueur en bas de la colonne des onglets
+        Enabled = true,
+        Anonymous = false,
+        Callback = function()
+            notify(LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")",
+                "ID : " .. LocalPlayer.UserId .. "\nCompte créé il y a " .. LocalPlayer.AccountAge .. " jours")
+        end,
+    },
+})
+pcall(function() Window:SetToggleKey(Enum.KeyCode.LeftControl) end)
+
+local function tab(title, icon) return Window:Tab({ Title = title, Icon = icon }) end
+local function slider(t, title, key, min, max, step)
+    t:Slider({ Title = title, Step = step, Value = { Min = min, Max = max, Default = config[key] },
+        Callback = function(v)
+            v = tonumber(v) or config[key]
+            config[key] = v
+            save(key, v)
+        end })
+end
+-- value = réglage par défaut ; le réglage sauvegardé est réappliqué au lancement
+local function toggle(t, title, value, callback, key)
+    key = key or title
+    local current = value
+    local function apply(v)
+        if v == current then return end
+        current = v
+        save(key, v)
+        callback(v)
+    end
+    local initial = value
+    if type(saved[key]) == "boolean" then initial = saved[key] end
+    local element = t:Toggle({ Title = title, Value = initial, Callback = apply })
+    task.defer(apply, initial)
+    return element
+end
+
+local Main = tab("Main", "home")
+Main:Button({ Title = "Start Farming", Callback = start })
+Main:Button({ Title = "Stop Farming", Callback = stop })
+Main:Paragraph({ Title = "Developed by", Desc = "Flo_RPMX & Player\nyt: Yonix76\ndiscord: Flo_RPMX" })
+
+local Speed = tab("Speed", "timer")
+slider(Speed, "Boss Attack Delay", "bossDelay", 0.01, 1, 0.01)
+slider(Speed, "Enemy Cycle Delay", "enemyDelay", 0.05, 1, 0.05)
+slider(Speed, "Food Cycle Delay", "foodDelay", 0.05, 3, 0.05)
+slider(Speed, "Plant Delay", "plantDelay", 0.01, 0.5, 0.01)
+
+local Enemies = tab("Enemies", "swords")
+toggle(Enemies, "Enable Enemies", false, function(v) config.enemies = v end)
+for _, e in enemyList do toggle(Enemies, e.name, false, function(v) e.on = v end) end
+
+local Food = tab("Food", "apple")
+toggle(Food, "Enable Food", false, function(v) config.food = v end)
+for _, f in foodList do toggle(Food, f.name, false, function(v) f.on = v end) end
+
+local Bosses = tab("Bosses", "skull")
+toggle(Bosses, "Enable Boss Farming", false, function(v) config.bosses = v end)
+local bossToggles = {}
+for _, b in bossZones do
+    table.insert(bossToggles, toggle(Bosses, b[1], true, function(v) bossEnabled[b[1]] = v end))
+end
+Bosses:Button({ Title = "Tout activer", Callback = function()
+    for _, t in bossToggles do t:Set(true) end
+end })
+Bosses:Button({ Title = "Tout désactiver", Callback = function()
+    for _, t in bossToggles do t:Set(false) end
+end })
+
+local Eggs = tab("Eggs", "egg")
+local autoHatch, autoFeed = false, false
+toggle(Eggs, "Auto Hatch", false, function(v)
+    autoHatch = v
+    if v then task.spawn(function()
+        while autoHatch do Events.HatchEggEvent:FireServer() task.wait() end
+    end) end
+end)
+toggle(Eggs, "Auto Feed Egg", false, function(v)
+    autoFeed = v
+    if v then task.spawn(function()
+        while autoFeed do
+            for _, nest in workspace.Nests:GetChildren() do
+                local owner = nest:FindFirstChild("Owner")
+                if owner and owner.Value == LocalPlayer then Events.FeedEggEvent:FireServer(nest) end
+            end
+            task.wait()
+        end
+    end) end
+end)
+Eggs:Button({ Title = "Remove Hatch Animation", Callback = removeHatchAnimation })
+Eggs:Button({ Title = "Remove Coins Animation", Callback = removeCoinsAnimation })
+Eggs:Section({ Title = "Auto Plant" })
+local Items = require(RS.SharedModules.Game.Lib.Items)
+local eggIds = {}
+for i = 34, 0, -1 do table.insert(eggIds, tostring(i)) end
+for _, id in { "12.1", "M", "L", "SummerEvent1", "WinterEvent1", "EleEgg1",
+    "B1", "B2", "B3", "B4", "B5", "B12.1", "B12.2", "WinterEventB1", "SummerEventB1", "EleBoss1" } do
+    table.insert(eggIds, id)
+end
+for _, id in eggIds do
+    local ok, item = pcall(function() return Items:GetItem("Eggs", id) end)
+    if ok and item and item.Name then
+        local on = false
+        local owned = eggsFolder:FindFirstChild(id)
+        toggle(Eggs, item.Name .. " [" .. id .. "] x" .. (owned and owned.Value or 0), false, function(v)
+            on = v
+            if v then task.spawn(function()
+                while on do
+                    local egg = eggsFolder:FindFirstChild(id)
+                    if egg and egg.Value > 0 then Events.PlantEggEvent:FireServer(id) end
+                    task.wait(config.plantDelay)
+                end
+            end) end
+        end, "egg:" .. id)
+    end
+end
+
+local Sacrifice = tab("Sacrifice", "flame")
+for _, group in {
+    { "Summer Event", { "Queen Bee", "King Bee" } },
+    { "Winter Event", { "Frozen Werewolf", "Walrus" } },
+    { "Sphinx Event", { "Fennec Fox", "Mystic Camel" } },
+    { "Sacrifice Area", { "Pyro Shroom", "King Cobra", "Royal Unicorn", "Golden Octopus", "Sea Dragon", "Nebula Dragon", "Void" } },
+    { "End Tower", { "Ethereal End Dragon" } },
+    { "Crystal Island", { "Orb" } },
+} do
+    Sacrifice:Section({ Title = group[1] })
+    for _, pet in group[2] do
+        Sacrifice:Button({ Title = pet, Callback = function() sacrifice(pet) end })
+    end
+end
+
+local Misc = tab("Misc", "settings")
+toggle(Misc, "Anti AFK", true, function(v) config.antiAfk = v end)
+toggle(Misc, "Speed Boost", false, function(v)
+    config.speedBoost = v
+    local h = humanoid()
+    if not v and h then h.WalkSpeed = normalSpeed() end
+end)
+slider(Misc, "Walk Speed", "walkSpeed", 28, 150, 1)
+toggle(Misc, "Infinite Double Jump", false, function(v) config.doubleJump = v end)
+slider(Misc, "Jump Power", "jumpPower", 40, 150, 5)
+toggle(Misc, "Remove Farm Sounds", false, function(v)
+    if soundConnection then soundConnection:Disconnect() soundConnection = nil end
+    if v then
+        for _, o in game:GetDescendants() do mute(o) end
+        soundConnection = game.DescendantAdded:Connect(mute)
+    end
+end)
+Misc:Section({ Title = "Webhook - Boss Egg Drops" })
+toggle(Misc, "Enable Webhook", true, function(v) webhookEnabled = v end)
+Misc:Button({ Title = "Test Webhook", Callback = function()
+    local ok, err = postWebhook("Test", "Le webhook fonctionne (exemple : Naga).")
+    notify("Webhook", ok and "Test envoyé !" or ("Échec : " .. tostring(err)))
+end })
+
+Misc:Section({ Title = "Configuration" })
+Misc:Button({ Title = "Réinitialiser la configuration", Callback = function()
+    table.clear(saved)
+    if canSave then pcall(writefile, CONFIG_FILE, "{}") end
+    notify("Config", "Effacée : relance le script sans rien modifier.")
+end })
+
+notify("Black Hole Hub", canSave and "Script chargé" or "Chargé (sauvegarde non disponible)")
